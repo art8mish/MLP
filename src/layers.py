@@ -1,7 +1,16 @@
 import numpy as np
+from abc import ABC, abstractmethod
 
+class Layer(ABC):
+    @abstractmethod
+    def forward(self, x: np.ndarray, save_x: bool) -> np.ndarray:
+        pass
+    
+    @abstractmethod
+    def backward(self, dout: np.ndarray) -> np.ndarray:
+        pass
 
-class Linear:
+class Linear(Layer):
     """y = W @ x + b, W: (out_dim, in_dim), x: (in_dim,)"""
 
     def __init__(
@@ -42,30 +51,17 @@ class Linear:
         return self.W.T @ dout
 
 
-class ReLU:
+class ReLU(Layer):
     def __init__(self) -> None:
         self.x: np.ndarray | None = None
 
     def forward(self, x: np.ndarray) -> np.ndarray:
         self.x = x.astype(np.float64, copy=False)
-        return np.maximum(0.0, self.x)
+        return np.maximum(0.0, x)
 
     def backward(self, dout: np.ndarray) -> np.ndarray:
         assert self.x is not None
         return dout * (self.x > 0.0)
 
 
-class MSELoss:
-    def __init__(self) -> None:
-        self.pred: np.ndarray | None = None
-        self.target: np.ndarray | None = None
 
-    def forward(self, pred: np.ndarray, target: np.ndarray) -> float:
-        self.pred = pred.astype(np.float64, copy=False)
-        self.target = target.astype(np.float64, copy=False)
-        return float(np.mean((self.pred - self.target) ** 2))
-
-    def backward(self) -> np.ndarray:
-        assert self.pred is not None and self.target is not None
-        n = self.pred.size
-        return (2.0 / n) * (self.pred - self.target)

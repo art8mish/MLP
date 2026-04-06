@@ -1,8 +1,8 @@
-from __future__ import annotations
 
 import numpy as np
 
-from layers import Linear, MSELoss, ReLU
+from loss import MSELoss
+from layers import Linear, ReLU
 
 
 class MLP:
@@ -40,6 +40,12 @@ class MLP:
         g = dout
         for layer in reversed(self._layers):
             g = layer.backward(g)
+            
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        out = x.astype(np.float64, copy=False)
+        for layer in self._layers:
+            out = layer.forward(out)
+        return out
 
     def zero_grad(self) -> None:
         for lin in self._lin_layers:
@@ -76,3 +82,6 @@ class MLP:
 
         coef = max_norm / total
         self.scale_gradients(coef)
+        
+        
+    

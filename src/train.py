@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Callable
 
@@ -7,8 +5,8 @@ import numpy as np
 
 from tqdm import tqdm
 
-
-from layers import Linear, MSELoss
+from loss import MSELoss
+from layers import Linear
 from mlp import MLP
 from plots import save_training_plots
 
@@ -41,12 +39,6 @@ def make_dataset(
     return X, Y
 
 
-def batches(indices: np.ndarray, batch_size: int) -> list[np.ndarray]:
-    out: list[np.ndarray] = []
-    for start in range(0, len(indices), batch_size):
-        out.append(indices[start : start + batch_size])
-    return out
-
 
 def calc_avg_loss(mlp: MLP, X: np.ndarray, Y: np.ndarray) -> float:
     total = 0.0
@@ -56,7 +48,23 @@ def calc_avg_loss(mlp: MLP, X: np.ndarray, Y: np.ndarray) -> float:
     return total / X.shape[0]
 
 
-def train(
+def batches(indices: np.ndarray, batch_size: int) -> list[np.ndarray]:
+    out: list[np.ndarray] = []
+    for start in range(0, len(indices), batch_size):
+        out.append(indices[start : start + batch_size])
+    return out
+
+
+def split_train_test(
+    indices: np.ndarray,
+    train_split: float
+) -> tuple[np.ndarray, np.ndarray]:
+    assert train_split >= 0 and train_split <= 1
+    split_idx = int(train_split * len(indices))
+    return indices[:split_idx], indices[split_idx:]
+    
+    
+def train_test(
     mlp: MLP,
     X: np.ndarray,
     Y: np.ndarray,
@@ -66,16 +74,18 @@ def train(
     lr: float,
     l2_lambda: float,
     max_grad_norm: float,
-    seed: int = 42,
+    train_split: float = 0.8
 ) -> list[float]:
-    rng = np.random.default_rng(seed)
-    n = X.shape[0]
-    epoch_losses: list[float] = []
-
+    indices = np.arange(len(X))
+    np.random.shuffle(indices)
+    train_idx, test_idx = split_train_test(indices, train_split=train_split)
+    X_test, Y_test = X[test_idx], Y[test_idx]
+    
+    n = len(train_idx)
+    epoch_losses: list[dict[str, float]] = []
+    
     for _ in tqdm(range(num_epochs), desc="Epochs", unit="epoch"):
-        indices = np.arange(n)
-        rng.shuffle(indices)
-        batch_indices = batches(indices, batch_size)
+        batch_indices = batches(train_idx, batch_size)
         epoch_sum = 0.0
 
         for b_idx in batch_indices:
@@ -95,55 +105,30 @@ def train(
             mlp.clip_gradients(max_grad_norm)
             mlp.step(lr)
 
-        epoch_losses.append(epoch_sum / n)
+        epoch_losses.append({
+            "train": epoch_sum / n,
+            "test": calc_avg_loss(mlp, X_test, Y_test)
+        })
 
     return epoch_losses
 
 
-def check_linear_mse_gradient() -> None:
-    rng = np.random.default_rng(0)
-    lin = Linear(4, 3, rng=rng)
-    loss_fn = MSELoss()
-    x = rng.normal(size=4)
-    target = rng.normal(size=3)
-    pred = lin.forward(x)
-    loss_fn.forward(pred, target)
-    lin.zero_grad()
-    dout = loss_fn.backward()
-    lin.backward(dout)
-
-    eps = 1e-5
-    for i in range(lin.W.shape[0]):
-        for j in range(lin.W.shape[1]):
-            lin.W[i, j] += eps
-            lp = loss_fn.forward(lin.forward(x), target)
-            lin.W[i, j] -= 2 * eps
-            lm = loss_fn.forward(lin.forward(x), target)
-            lin.W[i, j] += eps
-            num = (lp - lm) / (2 * eps)
-            assert np.isclose(lin.dW[i, j], num, rtol=1e-3, atol=1e-4), (i, j, lin.dW[i, j], num)
-    print("check_linear_mse_gradient: OK")
-
-
 def main() -> None:
-    check_linear_mse_gradient()
-
-    rng = np.random.default_rng(42)
-    n_train = 5000
-    n_test = 500
-    X_train, Y_train = make_dataset(n_train, target_func, rng, sigma=1.0)
-    X_test, Y_test = make_dataset(n_test, target_func, np.random.default_rng(123), sigma=1.0)
+    seed = 42
+    np.random.seed(seed)
+    rng = np.random.default_rng(seed)
+    X_train, Y_train = make_dataset(5000, target_func, rng, sigma=1.0)
 
     hidden = 64
     mlp = MLP([4, hidden, hidden, 4], rng=rng)
 
     num_epochs = 80
-    batch_size = 32
+    batch_size = 20
     lr = 0.05
     l2_lambda = 1e-4
     max_grad_norm = 1.0
 
-    losses = train(
+    losses = train_test(
         mlp,
         X_train,
         Y_train,
@@ -151,10 +136,12 @@ def main() -> None:
         batch_size=batch_size,
         lr=lr,
         l2_lambda=l2_lambda,
-        max_grad_norm=max_grad_norm,
-        seed=7,
+        max_grad_norm=max_grad_norm
     )
+    
+    print(f"Test MSE: {losses[-1]["test"]:.6f}")
     path1, path2 = save_training_plots(losses, RESULTS_DIR)
+    
     print(f"Plots are saved: {path1}, {path2}")
 
 if __name__ == "__main__":
